@@ -29,6 +29,31 @@ zine are saved in the browser (IndexedDB), so you can close the tab and pick up 
 - **Shortcuts** — ⌘Z / ⇧⌘Z undo/redo, ⌘D duplicate, ⌫ delete, arrows nudge (⇧ = 10mm),
   ←/→ with nothing selected flips through spreads.
 
+## Storyboard
+
+Before you build the zine, the **Storyboard** tab (top left) prints all your photos as
+cards you cut out and shuffle around on a table to work out the order.
+
+- Drop your photos in. They print in the order shown on the left. Drag to reorder, or
+  *Sort by name*.
+- **Photos per sheet** − / + steps through 1, 2, 4, 6, 8, 9, 12, 16 and 20. Every
+  layout fills the sheet, so a few straight cuts right across the paper separate the
+  cards. At 2, 4, 8 and 16 the cards are A5/A6/A7/A8, the same shape as a zine page.
+- **Border around each photo** sets the white space between each photo and the edge
+  of its card (0 = photos go right up to the cut lines). It shows how big the photos
+  will print as you drag it.
+- *Auto-rotate* turns photos sideways when that prints them bigger. *Captions* put a
+  number and the filename under each photo so you can find it again afterwards.
+- **Printer margin** (under *Printing*) is the storyboard's own setting, separate from
+  the zine's, so you can use a different printer or paper. It shows as a pink strip on
+  the preview, and photos always stay clear of it.
+- **Download PDF** and print it single-sided at **100% / Actual size**.
+- **Add to zine library** puts the photos into the zine in storyboard order, so
+  *Place unused photos* drops them onto pages in that order.
+
+The storyboard is kept separately from your zine. It saves itself in the browser and has
+its own undo (⌘Z).
+
 ## Saving your project
 
 Your work autosaves in the browser, but to keep it safe (or move it to another computer)

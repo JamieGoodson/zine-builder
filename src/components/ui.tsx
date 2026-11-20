@@ -34,6 +34,21 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   left: <path d="m15 18-6-6 6-6" />,
+  minus: <path d="M5 12h14" />,
+  cards: (
+    <>
+      <rect x="3" y="3" width="8" height="8" rx="1" />
+      <rect x="13" y="3" width="8" height="8" rx="1" />
+      <rect x="3" y="13" width="8" height="8" rx="1" />
+      <rect x="13" y="13" width="8" height="8" rx="1" />
+    </>
+  ),
+  book: (
+    <>
+      <path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z" />
+      <path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z" />
+    </>
+  ),
   right: <path d="m9 18 6-6-6-6" />,
   plus: (
     <>

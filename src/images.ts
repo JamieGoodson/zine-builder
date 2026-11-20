@@ -9,6 +9,29 @@ const previews = new Map<string, HTMLImageElement>();
 const previewUrls = new Map<string, string>();
 export const imageEvents = new EventTarget();
 
+// Other parts of the app (the storyboard) can hold on to photos the zine doesn't use, so
+// cleaning up after the zine never deletes them.
+const keepers: (() => Iterable<string>)[] = [];
+
+export function keepPhotos(ids: () => Iterable<string>) {
+  keepers.push(ids);
+}
+
+function keptIds(): Set<string> {
+  const out = new Set<string>();
+  for (const k of keepers) for (const id of k()) out.add(id);
+  return out;
+}
+
+function dropPreviews(except: Set<string>) {
+  for (const [id, url] of previewUrls) {
+    if (except.has(id)) continue;
+    URL.revokeObjectURL(url);
+    previewUrls.delete(id);
+    previews.delete(id);
+  }
+}
+
 export function previewImg(id: string): HTMLImageElement | null {
   return previews.get(id) ?? null;
 }
@@ -103,6 +126,7 @@ export async function hydratePhotos(metas: PhotoMeta[], onProgress?: (done: numb
   onProgress?.(0, metas.length);
   const worker = async () => {
     for (let m = queue.shift(); m; m = queue.shift(), onProgress?.(++done, metas.length)) {
+      if (previews.has(m.id)) continue; // already loaded (e.g. shared with the storyboard)
       try {
         let preview = (await get('preview:' + m.id)) as Blob | undefined;
         if (!preview) {
@@ -136,26 +160,23 @@ export async function loadFull(id: string): Promise<{ img: HTMLImageElement; rel
   };
 }
 
-/** Remove stored blobs that no photo refers to any more. */
+/** Remove stored blobs that no photo refers to any more (photos held by keepPhotos() stay). */
 export async function cleanupOrphans(keep: Set<string>): Promise<void> {
+  const kept = keptIds();
   for (const k of await keys()) {
     const key = String(k);
     const m = /^(photo|preview):(.+)$/.exec(key);
-    if (m && !keep.has(m[2])) await del(key);
+    if (m && !keep.has(m[2]) && !kept.has(m[2])) await del(key);
   }
 }
 
 /** Forget in-memory previews (e.g. before switching to another project). */
 export function resetPreviews() {
-  for (const url of previewUrls.values()) URL.revokeObjectURL(url);
-  previews.clear();
-  previewUrls.clear();
+  dropPreviews(keptIds());
   imageEvents.dispatchEvent(new Event('change'));
 }
 
 export async function clearAllPhotos(): Promise<void> {
   await cleanupOrphans(new Set());
-  for (const url of previewUrls.values()) URL.revokeObjectURL(url);
-  previews.clear();
-  previewUrls.clear();
+  dropPreviews(keptIds());
 }

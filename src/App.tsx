@@ -4,7 +4,9 @@ import { Inspector } from './components/Inspector';
 import { Library } from './components/Library';
 import { PageStrip } from './components/PageStrip';
 import { goSpread, SpreadEditor } from './components/SpreadEditor';
+import { StoryboardView } from './components/Storyboard';
 import { TopBar } from './components/TopBar';
+import * as storyboard from './storyboard';
 import {
   deleteSelected,
   duplicateSelected,
@@ -14,9 +16,27 @@ import {
   redo,
   saveProject,
   select,
+  toast,
   undo,
   useStore,
 } from './store';
+
+/** The storyboard only has undo/redo. Zine shortcuts would act on a zine you can't see. */
+function storyboardKey(e: KeyboardEvent, mod: boolean, k: string) {
+  if (mod && k === 's') {
+    e.preventDefault();
+    toast('The storyboard saves itself in this browser — no file needed.');
+    return;
+  }
+  if (useStore.getState().busy) return;
+  const t = e.target as HTMLElement;
+  if (t.closest('input, textarea, select, [contenteditable]')) return;
+  if (mod && (k === 'z' || k === 'y')) {
+    e.preventDefault();
+    if (k === 'y' || e.shiftKey) storyboard.redo();
+    else storyboard.undo();
+  }
+}
 
 function useShortcuts() {
   useEffect(() => {
@@ -24,6 +44,7 @@ function useShortcuts() {
       const st = useStore.getState();
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
+      if (st.mode === 'storyboard') return storyboardKey(e, mod, k);
       // file shortcuts work everywhere, even while typing
       if (mod && (k === 's' || k === 'o')) {
         e.preventDefault();
@@ -75,7 +96,9 @@ function useWindowDrop() {
     const drop = (e: DragEvent) => {
       if (!e.dataTransfer?.files.length) return;
       e.preventDefault();
-      importPhotos([...e.dataTransfer.files]);
+      const files = [...e.dataTransfer.files];
+      if (useStore.getState().mode === 'storyboard') storyboard.importToStoryboard(files);
+      else importPhotos(files);
     };
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);
@@ -91,6 +114,7 @@ export function App() {
   const exportOpen = useStore((s) => s.exportOpen);
   const toast = useStore((s) => s.toast);
   const busy = useStore((s) => s.busy);
+  const mode = useStore((s) => s.mode);
   useShortcuts();
   useWindowDrop();
 
@@ -99,13 +123,19 @@ export function App() {
   return (
     <div className="app">
       <TopBar />
-      <div className="main">
-        <Library />
-        <SpreadEditor />
-        <Inspector />
-      </div>
-      <PageStrip />
-      {exportOpen && <ExportDialog />}
+      {mode === 'storyboard' ? (
+        <StoryboardView />
+      ) : (
+        <>
+          <div className="main">
+            <Library />
+            <SpreadEditor />
+            <Inspector />
+          </div>
+          <PageStrip />
+        </>
+      )}
+      {mode === 'zine' && exportOpen && <ExportDialog />}
       {toast && <div className="toast">{toast}</div>}
       {busy && (
         <div className="busy">

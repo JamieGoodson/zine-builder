@@ -13,6 +13,9 @@ export interface Doc {
   pages: Page[];
 }
 
+/** Which tool is on screen. The storyboard lives at #storyboard so refresh / back work. */
+export type Mode = 'zine' | 'storyboard';
+
 export interface Selection {
   pageId: string;
   elId: string;
@@ -35,9 +38,14 @@ interface State {
   projectName: string;
   dirty: boolean; // changed since the last save to / open from a file
   busy: { label: string; done?: number; total?: number } | null;
+  mode: Mode;
 }
 
 const UNTITLED = 'Untitled zine';
+
+function modeFromUrl(): Mode {
+  return location.hash === '#storyboard' ? 'storyboard' : 'zine';
+}
 
 function freshDoc(): Doc {
   return { pages: Array.from({ length: 8 }, newPage) };
@@ -60,6 +68,7 @@ export const useStore = create<State>(() => ({
   projectName: UNTITLED,
   dirty: false,
   busy: null,
+  mode: modeFromUrl(),
 }));
 
 const get = useStore.getState;
@@ -190,6 +199,13 @@ export function setSettings(patch: Partial<Settings>) {
   setS({ settings: { ...get().settings, ...patch } });
 }
 
+export function setMode(mode: Mode) {
+  if (mode === get().mode) return;
+  history.pushState(null, '', mode === 'storyboard' ? '#storyboard' : location.pathname + location.search);
+  setS({ mode, exportOpen: false, sel: null });
+}
+window.addEventListener('popstate', () => setS({ mode: modeFromUrl(), exportOpen: false }));
+
 export function setExportOpen(open: boolean) {
   setS({ exportOpen: open });
 }
@@ -198,6 +214,16 @@ export function setExportOpen(open: boolean) {
 
 export function addPhotos(metas: PhotoMeta[]) {
   setS({ photos: [...get().photos, ...metas] });
+}
+
+/** Add photos to the zine's library (from the storyboard). Ones already there are shown again if they'd been removed. */
+export function addToLibrary(metas: PhotoMeta[]): number {
+  const have = new Map(get().photos.map((p) => [p.id, p]));
+  const back = new Set(metas.filter((m) => have.get(m.id)?.hidden).map((m) => m.id));
+  const fresh = metas.filter((m) => !have.has(m.id));
+  if (!fresh.length && !back.size) return 0;
+  setS({ photos: [...get().photos.map((p) => (back.has(p.id) ? { ...p, hidden: false } : p)), ...fresh] });
+  return fresh.length + back.size;
 }
 
 export function setImporting(v: State['importing']) {
@@ -545,7 +571,7 @@ export async function importPhotos(files: File[]): Promise<PhotoMeta[]> {
 
 const HANDLE_KEY = 'projectHandle';
 
-function setBusy(busy: State['busy']) {
+export function setBusy(busy: State['busy']) {
   setS({ busy });
 }
 

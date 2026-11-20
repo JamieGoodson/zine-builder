@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { canSaveInPlace } from '../project';
-import { addText, newZine, openProjectFile, redo, saveProject, setExportOpen, setSettings, undo, useSlots, useStore } from '../store';
+import { addText, newZine, openProjectFile, redo, saveProject, setExportOpen, setMode, setSettings, undo, useSlots, useStore } from '../store';
+import * as storyboard from '../storyboard';
+import { sheetCount } from '../storyboardLayout';
 import { Icon } from './ui';
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
@@ -62,7 +64,73 @@ function FileMenu() {
   );
 }
 
+function ModeSwitch() {
+  const mode = useStore((s) => s.mode);
+  return (
+    <div className="seg mode-switch" role="tablist">
+      <button
+        role="tab"
+        aria-selected={mode === 'storyboard'}
+        className={mode === 'storyboard' ? 'on' : ''}
+        onClick={() => setMode('storyboard')}
+        title="Print your photos as cards to cut out and arrange"
+      >
+        <Icon name="cards" size={14} /> Storyboard
+      </button>
+      <button role="tab" aria-selected={mode === 'zine'} className={mode === 'zine' ? 'on' : ''} onClick={() => setMode('zine')}>
+        <Icon name="book" size={14} /> Zine
+      </button>
+    </div>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <span className="logo">
+        <i />
+        <i />
+      </span>
+      Zine Builder
+    </div>
+  );
+}
+
+function StoryboardBar() {
+  const count = storyboard.useStoryboard((s) => s.photos.length);
+  const per = storyboard.useStoryboard((s) => s.options.perSheet);
+  const canUndo = storyboard.useStoryboard((s) => s.past.length > 0);
+  const canRedo = storyboard.useStoryboard((s) => s.future.length > 0);
+  const sheets = sheetCount(count, per);
+  return (
+    <header className="topbar">
+      <Brand />
+      <ModeSwitch />
+      <div className="meta">
+        {count} photo{count === 1 ? '' : 's'} · {sheets} A4 sheet{sheets === 1 ? '' : 's'}
+      </div>
+      <div className="actions">
+        <button className="icon-btn" onClick={storyboard.undo} disabled={!canUndo} title={`Undo (${mod}Z)`}>
+          <Icon name="undo" />
+        </button>
+        <button className="icon-btn" onClick={storyboard.redo} disabled={!canRedo} title={`Redo (⇧${mod}Z)`}>
+          <Icon name="redo" />
+        </button>
+        <span className="sep" />
+        <button className="btn primary" onClick={storyboard.downloadStoryboard} disabled={!count}>
+          <Icon name="download" size={15} /> Download PDF
+        </button>
+      </div>
+    </header>
+  );
+}
+
 export function TopBar() {
+  const mode = useStore((s) => s.mode);
+  return mode === 'storyboard' ? <StoryboardBar /> : <ZineBar />;
+}
+
+function ZineBar() {
   const slots = useSlots();
   const pages = useStore((s) => s.doc.pages.length);
   const canUndo = useStore((s) => s.past.length > 0);
@@ -76,13 +144,8 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="logo">
-          <i />
-          <i />
-        </span>
-        Zine Builder
-      </div>
+      <Brand />
+      <ModeSwitch />
       <div className="project-name" title={dirty ? `Unsaved changes — ${mod}S to save to a file` : 'Saved'}>
         <span className="ellipsis">{name}</span>
         {dirty && <span className="dirty-dot" aria-label="unsaved changes" />}

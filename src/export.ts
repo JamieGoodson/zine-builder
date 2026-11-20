@@ -5,6 +5,8 @@ import { loadFull } from './images';
 import type { PhotoMeta, Settings, Slot, TextEl } from './model';
 import { impose, PAGE_H, PAGE_W, SHEET_H, SHEET_W } from './model';
 import { drawSlotAt, photosForSlot, type RenderCtx } from './render';
+import { A4_H, A4_W, sheetCount, snapPerSheet, type StoryboardOptions } from './storyboardLayout';
+import { drawStoryboardSheet } from './storyboardRender';
 
 const MM_TO_PT = 72 / 25.4;
 
@@ -147,6 +149,40 @@ export async function exportZine(
       ];
     }
     return [{ name: 'zine-print.pdf', bytes: await single!.save() }];
+  } finally {
+    cache.releaseAll();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+/** Storyboard: portrait A4 sheets of photo cards to cut apart. Single-sided, so no imposition. */
+export async function exportStoryboard(
+  photos: PhotoMeta[],
+  options: StoryboardOptions,
+  onProgress: (done: number, total: number) => void,
+  dpi = 300,
+): Promise<OutputFile> {
+  const per = snapPerSheet(options.perSheet);
+  const total = sheetCount(photos.length, per);
+  if (options.captions) await Promise.all([document.fonts.load('400 12px Inter'), document.fonts.load('700 12px Inter')]);
+  const s = dpi / 25.4;
+  const cache = new FullRes();
+  const canvas = document.createElement('canvas');
+  const pdf = await newPdf('Storyboard');
+  try {
+    for (let k = 0; k < total; k++) {
+      onProgress(k, total);
+      await tick();
+      const onSheet = photos.slice(k * per, (k + 1) * per);
+      await cache.ensure(onSheet.map((p) => p.id));
+      canvas.width = Math.round(A4_W * s);
+      canvas.height = Math.round(A4_H * s);
+      const ctx = canvas.getContext('2d')!;
+      drawStoryboardSheet(ctx, onSheet, k * per, options, { s, img: cache.get, mode: 'print' });
+      await addCanvasPage(pdf, canvas, A4_W, A4_H);
+    }
+    onProgress(total, total);
+    return { name: `storyboard-${per}-per-sheet.pdf`, bytes: await pdf.save() };
   } finally {
     cache.releaseAll();
     canvas.width = canvas.height = 0;
