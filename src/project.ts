@@ -1,7 +1,9 @@
 // Project files (.zine): a zip holding project.json plus every photo (and any of your own
-// fonts) the zine uses, so nothing depends on where the original files live.
+// fonts) the zine and storyboard use, so nothing depends on where the original files live.
+// A photo that's in both is only stored once.
 import type { Align, El, Page, PhotoMeta, Settings } from './model';
 import { DEFAULT_SETTINGS, uid, usageCounts } from './model';
+import { DEFAULT_STORYBOARD_OPTIONS, snapPerSheet, type StoryboardOptions } from './storyboardLayout';
 import { makeZip, readZip } from './zip';
 
 export const PROJECT_EXT = '.zine';
@@ -16,15 +18,24 @@ export function projectNameFromFile(fileName: string) {
   return fileName.replace(/\.zine$/i, '').replace(/\.zip$/i, '') || 'Untitled zine';
 }
 
+type PackedPhoto = PhotoMeta & { file: string; type: string };
+
 interface ProjectJson {
   format: typeof FORMAT;
   version: number;
   savedAt: string;
   name: string;
   pages: Page[];
-  photos: (PhotoMeta & { file: string; type: string })[];
+  photos: PackedPhoto[];
   settings: Settings;
   fonts: { family: string; file: string }[];
+  /** Missing from files saved before the storyboard went into projects. */
+  storyboard?: { photos: PackedPhoto[]; options: StoryboardOptions };
+}
+
+export interface StoryboardData {
+  photos: PhotoMeta[];
+  options: StoryboardOptions;
 }
 
 export interface ProjectState {
@@ -32,6 +43,7 @@ export interface ProjectState {
   pages: Page[];
   photos: PhotoMeta[];
   settings: Settings;
+  storyboard: StoryboardData;
 }
 
 export interface ProjectSources {
@@ -61,20 +73,38 @@ export async function buildProject(
   const used = usageCounts(state.pages);
   const keep = state.photos.filter((p) => !p.hidden || used.has(p.id));
   const files: { name: string; data: Blob | Uint8Array }[] = [];
-  const photos: ProjectJson['photos'] = [];
   const missing: string[] = [];
 
-  for (const [i, p] of keep.entries()) {
-    const blob = await src.photo(p.id);
-    if (!blob) {
-      missing.push(p.name);
-      continue;
+  // each photo goes in the zip once, even if the zine and the storyboard both use it
+  const packed = new Map<string, { file: string; type: string } | null>();
+  let photoCount = 0;
+  async function pack(p: PhotoMeta): Promise<PackedPhoto | null> {
+    if (!packed.has(p.id)) {
+      const blob = await src.photo(p.id);
+      if (!blob) {
+        missing.push(p.name);
+        packed.set(p.id, null);
+      } else {
+        let name = safeName(p.name);
+        if (!/\.[a-z0-9]{2,5}$/i.test(name)) name += EXT_FOR_TYPE[blob.type] ?? '';
+        const file = `photos/${String(++photoCount).padStart(3, '0')}-${name}`;
+        files.push({ name: file, data: blob });
+        packed.set(p.id, { file, type: blob.type });
+      }
     }
-    let name = safeName(p.name);
-    if (!/\.[a-z0-9]{2,5}$/i.test(name)) name += EXT_FOR_TYPE[blob.type] ?? '';
-    const file = `photos/${String(i + 1).padStart(3, '0')}-${name}`;
-    files.push({ name: file, data: blob });
-    photos.push({ ...p, file, type: blob.type });
+    const at = packed.get(p.id);
+    return at ? { ...p, ...at } : null;
+  }
+
+  const photos: PackedPhoto[] = [];
+  for (const p of keep) {
+    const pp = await pack(p);
+    if (pp) photos.push(pp);
+  }
+  const storyboardPhotos: PackedPhoto[] = [];
+  for (const p of state.storyboard.photos) {
+    const pp = await pack(p);
+    if (pp) storyboardPhotos.push(pp);
   }
 
   const usedFonts = new Set(state.pages.flatMap((p) => p.els.filter((e) => e.type === 'text').map((e) => (e as { font: string }).font)));
@@ -96,14 +126,17 @@ export async function buildProject(
     photos,
     settings: state.settings,
     fonts,
+    storyboard: { photos: storyboardPhotos, options: state.storyboard.options },
   };
   const blob = await makeZip([{ name: 'project.json', data: JSON.stringify(json, null, 1) }, ...files], onProgress);
-  return { blob, photoCount: photos.length, missing };
+  return { blob, photoCount, missing };
 }
 
 // --- opening --------------------------------------------------------------------------
 
-export interface OpenedProject extends ProjectState {
+export interface OpenedProject extends Omit<ProjectState, 'storyboard'> {
+  /** Undefined for files saved before the storyboard went into projects. */
+  storyboard?: StoryboardData;
   photoBlobs: Map<string, Blob>;
   fonts: { family: string; data: ArrayBuffer }[];
   missing: string[];
@@ -137,6 +170,18 @@ function cleanEl(e: Record<string, unknown>): El | null {
   return null;
 }
 
+function cleanStoryboardOptions(raw: unknown): StoryboardOptions {
+  const o = { ...DEFAULT_STORYBOARD_OPTIONS };
+  if (raw && typeof raw === 'object') {
+    for (const k of Object.keys(o) as (keyof StoryboardOptions)[]) {
+      const v = (raw as Record<string, unknown>)[k];
+      if (typeof v === typeof o[k] && (typeof v !== 'number' || Number.isFinite(v))) (o as Record<string, unknown>)[k] = v;
+    }
+  }
+  if (o.fit !== 'fit' && o.fit !== 'fill') o.fit = DEFAULT_STORYBOARD_OPTIONS.fit;
+  return { ...o, perSheet: snapPerSheet(o.perSheet) };
+}
+
 function cleanPages(raw: unknown): Page[] {
   if (!Array.isArray(raw) || !raw.length) throw new Error('The project file has no pages.');
   return raw.map((p: Record<string, unknown>) => ({
@@ -165,20 +210,28 @@ export async function openProject(file: Blob, fileName: string): Promise<OpenedP
   if (json.version > VERSION) throw new Error('This project was saved by a newer version of Zine Builder.');
 
   const pages = cleanPages(json.pages);
-  const photos: PhotoMeta[] = [];
   const photoBlobs = new Map<string, Blob>();
-  const missing: string[] = [];
-  for (const p of Array.isArray(json.photos) ? json.photos : []) {
-    if (!p || typeof p.id !== 'string') continue;
-    const path = root + p.file;
-    if (!p.file || !zip.has(path)) {
-      missing.push(p.name ?? p.id);
-      continue;
+  const missing = new Set<string>();
+  async function unpack(list: unknown): Promise<PhotoMeta[]> {
+    const out: PhotoMeta[] = [];
+    for (const p of Array.isArray(list) ? (list as Partial<PackedPhoto>[]) : []) {
+      if (!p || typeof p.id !== 'string') continue;
+      if (!photoBlobs.has(p.id)) {
+        const path = root + p.file;
+        if (!p.file || !zip.has(path)) {
+          missing.add(p.name ?? p.id);
+          continue;
+        }
+        const raw = await zip.read(path);
+        photoBlobs.set(p.id, new Blob([raw], { type: p.type || raw.type }));
+      }
+      out.push({ id: p.id, name: str(p.name, 'photo'), w: num(p.w, 1000), h: num(p.h, 1000), ...(p.hidden ? { hidden: true } : {}) });
     }
-    const raw = await zip.read(path);
-    photoBlobs.set(p.id, new Blob([raw], { type: p.type || raw.type }));
-    photos.push({ id: p.id, name: str(p.name, 'photo'), w: num(p.w, 1000), h: num(p.h, 1000), ...(p.hidden ? { hidden: true } : {}) });
+    return out;
   }
+  const photos = await unpack(json.photos);
+  const sb = json.storyboard;
+  const storyboard = sb && typeof sb === 'object' ? { photos: await unpack(sb.photos), options: cleanStoryboardOptions(sb.options) } : undefined;
 
   const fonts: OpenedProject['fonts'] = [];
   for (const f of Array.isArray(json.fonts) ? json.fonts : []) {
@@ -190,9 +243,10 @@ export async function openProject(file: Blob, fileName: string): Promise<OpenedP
     pages,
     photos,
     settings: { ...DEFAULT_SETTINGS, ...(json.settings ?? {}) },
+    storyboard,
     photoBlobs,
     fonts,
-    missing,
+    missing: [...missing],
   };
 }
 

@@ -51,17 +51,20 @@ cards you cut out and shuffle around on a table to work out the order.
 - **Add to zine library** puts the photos into the zine in storyboard order, so
   *Place unused photos* drops them onto pages in that order.
 
-The storyboard is kept separately from your zine. It saves itself in the browser and has
-its own undo (⌘Z).
+The storyboard has its own undo (⌘Z), and gets saved into the same `.zine` project file
+as your zine (see below).
 
 ## Saving your project
 
 Your work autosaves in the browser, but to keep it safe (or move it to another computer)
-use **File → Save** (⌘S). That writes a single `.zine` file with every photo and any of
-your own fonts packed inside, so it never depends on where the originals live.
+use **File → Save** (⌘S) from either tab. That writes a single `.zine` file holding both
+your zine and your storyboard, with every photo and any of your own fonts packed inside,
+so it never depends on where the originals live. Photos used in both are only stored once.
 
 - **⌘S** saves, **⇧⌘S** saves as a new file, **⌘O** opens one. You can also drag a
-  `.zine` file onto the window to open it.
+  `.zine` file onto the window to open it. Opening a project replaces both the zine and
+  the storyboard (older `.zine` files without a storyboard open with an empty one), and
+  *File → New project* clears both.
 - In Chrome/Edge, ⌘S writes straight back to the same file. In Safari/Firefox each save
   downloads a fresh copy.
 - The orange dot next to the project name means there are changes you haven’t saved to

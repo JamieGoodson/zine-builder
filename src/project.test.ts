@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Page, PhotoMeta } from './model';
 import { DEFAULT_SETTINGS } from './model';
 import { buildProject, openProject } from './project';
-import { makeZip } from './zip';
+import { DEFAULT_STORYBOARD_OPTIONS } from './storyboardLayout';
+import { makeZip, readZip } from './zip';
 
 const photoA = new Blob([new Uint8Array([1, 2, 3, 4, 5])], { type: 'image/jpeg' });
 const photoB = new Blob([new Uint8Array([9, 9, 9])], { type: 'image/png' });
@@ -25,8 +26,11 @@ const pages: Page[] = [
   { id: 'p2', bg: '#ffffff', els: [] },
 ];
 
+const photoC = new Blob([new Uint8Array([4, 4])], { type: 'image/jpeg' });
+const noStoryboard = { photos: [], options: DEFAULT_STORYBOARD_OPTIONS };
+
 const sources = {
-  photo: async (id: string) => ({ a: photoA, b: photoB })[id as 'a' | 'b'],
+  photo: async (id: string) => ({ a: photoA, b: photoB, c: photoC })[id as 'a' | 'b' | 'c'],
   font: async (f: string) => (f === 'My Font' ? fontData : undefined),
   customFonts: ['My Font', 'Unused Font'],
 };
@@ -34,7 +38,7 @@ const sources = {
 describe('project files', () => {
   it('round-trips pages, photos (bytes included), settings and fonts', async () => {
     const settings = { ...DEFAULT_SETTINGS, printerMargin: 2, rotateBacks: false };
-    const { blob, photoCount, missing } = await buildProject({ name: 'Summer', pages, photos, settings }, sources);
+    const { blob, photoCount, missing } = await buildProject({ name: 'Summer', pages, photos, settings, storyboard: noStoryboard }, sources);
     expect(photoCount).toBe(2); // used + unused library photo; the removed one is dropped
     expect(missing).toEqual([]);
 
@@ -50,13 +54,42 @@ describe('project files', () => {
   });
 
   it('opens a project that was re-zipped inside a folder', async () => {
-    const { blob } = await buildProject({ name: 'x', pages, photos, settings: DEFAULT_SETTINGS }, sources);
-    const { readZip } = await import('./zip');
+    const { blob } = await buildProject({ name: 'x', pages, photos, settings: DEFAULT_SETTINGS, storyboard: noStoryboard }, sources);
     const orig = await readZip(blob);
     const nested = await makeZip(await Promise.all(orig.names.map(async (n) => ({ name: 'My zine/' + n, data: await orig.read(n) }))));
     const p = await openProject(nested, 'My zine.zip');
     expect(p.photos).toHaveLength(2);
     expect(p.pages[0].els).toHaveLength(2);
+  });
+
+  it('round-trips the storyboard, storing photos it shares with the zine only once', async () => {
+    const storyboard = {
+      // c is storyboard-only, a is in the zine too; order matters
+      photos: [
+        { id: 'c', name: 'card.jpg', w: 300, h: 400 },
+        { id: 'a', name: 'beach/day.jpg', w: 4000, h: 3000 },
+      ],
+      options: { ...DEFAULT_STORYBOARD_OPTIONS, perSheet: 9, fit: 'fill' as const, captions: false },
+    };
+    const { blob, photoCount } = await buildProject({ name: 's', pages, photos, settings: DEFAULT_SETTINGS, storyboard }, sources);
+    expect(photoCount).toBe(3); // a, b, c
+    expect((await readZip(blob)).names.filter((n) => n.startsWith('photos/'))).toHaveLength(3);
+
+    const p = await openProject(blob, 's.zine');
+    expect(p.photos.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(p.storyboard).toEqual(storyboard);
+    expect(new Uint8Array(await p.photoBlobs.get('c')!.arrayBuffer())).toEqual(new Uint8Array([4, 4]));
+  });
+
+  it('opens files from before the storyboard was saved, and tidies odd storyboard options', async () => {
+    const old = { format: 'zine-builder-project', version: 1, pages, photos: [] };
+    const p = await openProject(await makeZip([{ name: 'project.json', data: JSON.stringify(old) }]), 'old.zine');
+    expect(p.storyboard).toBeUndefined();
+
+    const odd = { ...old, storyboard: { photos: [{ id: 'z', name: 'gone.jpg', file: 'photos/nope.jpg' }], options: { perSheet: 7, fit: 'stretch', border: 'big', cutLines: false } } };
+    const q = await openProject(await makeZip([{ name: 'project.json', data: JSON.stringify(odd) }]), 'odd.zine');
+    expect(q.storyboard).toEqual({ photos: [], options: { ...DEFAULT_STORYBOARD_OPTIONS, perSheet: 6, cutLines: false } });
+    expect(q.missing).toEqual(['gone.jpg']);
   });
 
   it('fills in defaults for odd data instead of crashing', async () => {

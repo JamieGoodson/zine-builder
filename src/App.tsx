@@ -16,18 +16,12 @@ import {
   redo,
   saveProject,
   select,
-  toast,
   undo,
   useStore,
 } from './store';
 
 /** The storyboard only has undo/redo. Zine shortcuts would act on a zine you can't see. */
 function storyboardKey(e: KeyboardEvent, mod: boolean, k: string) {
-  if (mod && k === 's') {
-    e.preventDefault();
-    toast('The storyboard saves itself in this browser — no file needed.');
-    return;
-  }
   if (useStore.getState().busy) return;
   const t = e.target as HTMLElement;
   if (t.closest('input, textarea, select, [contenteditable]')) return;
@@ -44,8 +38,8 @@ function useShortcuts() {
       const st = useStore.getState();
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();
-      if (st.mode === 'storyboard') return storyboardKey(e, mod, k);
-      // file shortcuts work everywhere, even while typing
+      // file shortcuts work everywhere, even while typing, and in both modes (a project file
+      // holds the zine and the storyboard)
       if (mod && (k === 's' || k === 'o')) {
         e.preventDefault();
         if (st.busy) return;
@@ -53,6 +47,7 @@ function useShortcuts() {
         else openProjectFile();
         return;
       }
+      if (st.mode === 'storyboard') return storyboardKey(e, mod, k);
       if (st.exportOpen || st.busy) return;
       const t = e.target as HTMLElement;
       if (t.closest('input, textarea, select, [contenteditable]')) return;

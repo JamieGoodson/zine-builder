@@ -6,6 +6,7 @@ import { customFonts, fontEvents, installFont, loadCustomFonts } from './fonts';
 import { cleanupOrphans, clearAllPhotos, hydratePhotos, imageEvents, importFiles, isImageFile, resetPreviews } from './images';
 import * as project from './project';
 import type { El, ImageEl, Page, PhotoMeta, Settings, Slot, TextEl } from './model';
+import { replaceStoryboard, useStoryboard } from './storyboard';
 import { fitBox } from './geometry';
 import { DEFAULT_SETTINGS, newPage, PAGE_H, PAGE_W, paddedSlots, uid, usageCounts } from './model';
 
@@ -456,7 +457,9 @@ export function makeRealPage(slot: number) {
   });
 }
 
-export async function newZine() {
+/** Start over: an empty zine and an empty storyboard (layout settings are kept). */
+export async function newProject() {
+  replaceStoryboard([], useStoryboard.getState().options);
   setS({ doc: freshDoc(), photos: [], past: [], future: [], sel: null, activeSlot: 0, projectName: UNTITLED });
   markClean();
   await idbDel(HANDLE_KEY).catch(() => undefined);
@@ -466,33 +469,65 @@ export async function newZine() {
 // --- persistence ----------------------------------------------------------------------
 
 const SAVE_KEY = 'zine';
+// version 2: `dirty` covers the storyboard too (it goes into project files)
+const SAVE_VERSION = 2;
 let saveTimer: number | undefined;
 
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
     const { doc, photos, settings, projectName, dirty } = get();
-    idbSet(SAVE_KEY, { version: 1, pages: doc.pages, photos, settings, name: projectName, dirty }).catch((e) =>
+    idbSet(SAVE_KEY, { version: SAVE_VERSION, pages: doc.pages, photos, settings, name: projectName, dirty }).catch((e) =>
       console.error('save failed', e),
     );
   }, 400);
 }
 
-// "dirty" = different from what was last saved to (or opened from) a file. Comparing
-// references means undoing back to the saved state counts as clean again.
-let clean: Pick<State, 'doc' | 'photos' | 'settings'> | null = null;
+// "dirty" = the zine or storyboard is different from what was last saved to (or opened
+// from) a file. Comparing references means undoing back to the saved state counts as clean.
+interface Snapshot {
+  doc: Doc;
+  photos: PhotoMeta[];
+  settings: Settings;
+  storyboard: project.StoryboardData;
+}
+
+function snapshot(): Snapshot {
+  const { doc, photos, settings } = get();
+  const sb = useStoryboard.getState();
+  return { doc, photos, settings, storyboard: { photos: sb.photos, options: sb.options } };
+}
+
+function same(a: Snapshot, b: Snapshot) {
+  return (
+    a.doc === b.doc &&
+    a.photos === b.photos &&
+    a.settings === b.settings &&
+    a.storyboard.photos === b.storyboard.photos &&
+    a.storyboard.options === b.storyboard.options
+  );
+}
+
+let clean: Snapshot | null = null;
 
 function markClean() {
-  const { doc, photos, settings } = get();
-  clean = { doc, photos, settings };
+  clean = snapshot();
   setS({ dirty: false });
+}
+
+function updateDirty() {
+  const dirty = !clean || !same(snapshot(), clean);
+  if (dirty !== get().dirty) setS({ dirty });
 }
 
 export async function hydrate() {
   try {
     const saved = (await idbGet(SAVE_KEY)) as
-      | { pages: Page[]; photos: PhotoMeta[]; settings: Partial<Settings>; name?: string; dirty?: boolean }
+      | { version?: number; pages: Page[]; photos: PhotoMeta[]; settings: Partial<Settings>; name?: string; dirty?: boolean }
       | undefined;
+    // the storyboard (already loaded) only started going into project files with save
+    // version 2, so before that it has never been saved to a file
+    const unsavedStoryboard = (saved?.version ?? 1) < SAVE_VERSION && useStoryboard.getState().photos.length > 0;
     if (saved?.pages?.length) {
       const used = usageCounts(saved.pages);
       const photos = (saved.photos ?? []).filter((p) => !p.hidden || used.has(p.id));
@@ -502,10 +537,11 @@ export async function hydrate() {
         settings: { ...DEFAULT_SETTINGS, ...saved.settings },
         projectName: saved.name || UNTITLED,
         // older saves don't record this: treat anything with content as unsaved
-        dirty: saved.dirty ?? saved.pages.some((p) => p.els.length > 0),
+        dirty: unsavedStoryboard || (saved.dirty ?? saved.pages.some((p) => p.els.length > 0)),
       });
       if (!get().dirty) markClean();
-    } else markClean();
+    } else if (unsavedStoryboard) setS({ dirty: true });
+    else markClean();
   } catch (e) {
     console.error('could not load saved zine', e);
   }
@@ -513,11 +549,11 @@ export async function hydrate() {
   setS({ loaded: true });
   useStore.subscribe((s, prev) => {
     const changed = s.doc !== prev.doc || s.photos !== prev.photos || s.settings !== prev.settings;
-    if (changed) {
-      const dirty = !clean || s.doc !== clean.doc || s.photos !== clean.photos || s.settings !== clean.settings;
-      if (dirty !== s.dirty) setS({ dirty });
-    }
+    if (changed) updateDirty();
     if (changed || s.projectName !== prev.projectName || s.dirty !== prev.dirty) scheduleSave();
+  });
+  useStoryboard.subscribe((s, prev) => {
+    if (s.photos !== prev.photos || s.options !== prev.options) updateDirty();
   });
   const photos = get().photos;
   await hydratePhotos(photos);
@@ -575,7 +611,7 @@ export function setBusy(busy: State['busy']) {
   setS({ busy });
 }
 
-/** Save to a .zine file. Re-saves to the same file where the browser allows it. */
+/** Save the zine and storyboard to a .zine file. Re-saves to the same file where the browser allows it. */
 export async function saveProject(saveAs = false) {
   const st = get();
   if (st.busy) return;
@@ -599,8 +635,10 @@ export async function saveProject(saveAs = false) {
   setBusy({ label: 'Saving…' });
   try {
     const name = project.projectNameFromFile(handle?.name ?? suggested);
+    // remember exactly what goes in the file, so edits made while it's written still count as unsaved
+    const snap = snapshot();
     const { blob, photoCount, missing } = await project.buildProject(
-      { name, pages: get().doc.pages, photos: get().photos, settings: get().settings },
+      { name, pages: snap.doc.pages, photos: snap.photos, settings: snap.settings, storyboard: snap.storyboard },
       {
         photo: async (id) => (await idbGet('photo:' + id)) as Blob | undefined,
         font: async (f) => (await idbGet('font:' + f)) as ArrayBuffer | undefined,
@@ -608,8 +646,6 @@ export async function saveProject(saveAs = false) {
       },
       (done, total) => setBusy({ label: 'Saving…', done, total }),
     );
-    // remember what we saved *before* any edits made while writing
-    const savedState = { doc: get().doc, photos: get().photos, settings: get().settings };
     let fileName = suggested;
     if (handle) {
       try {
@@ -624,8 +660,8 @@ export async function saveProject(saveAs = false) {
       project.downloadBlob(blob, suggested);
     }
     setS({ projectName: project.projectNameFromFile(fileName) });
-    clean = savedState;
-    setS({ dirty: get().doc !== savedState.doc || get().photos !== savedState.photos || get().settings !== savedState.settings });
+    clean = snap;
+    updateDirty();
     const where = handle ? '' : ' to your Downloads';
     toast(
       `Saved ${fileName}${where} — ${photoCount} photo${photoCount === 1 ? '' : 's'}, ${project.formatBytes(blob.size)}.` +
@@ -639,10 +675,10 @@ export async function saveProject(saveAs = false) {
   }
 }
 
-/** Open a .zine file, replacing the current zine. Pass a file (e.g. from drag & drop) or omit to pick one. */
+/** Open a .zine file, replacing the current zine and storyboard. Pass a file (e.g. from drag & drop) or omit to pick one. */
 export async function openProjectFile(file?: File) {
   if (get().busy) return;
-  if (get().dirty && !confirm('Open another zine? Changes to the current one that you haven’t saved to a file will be lost.')) return;
+  if (get().dirty && !confirm('Open another project? Changes to your zine or storyboard that you haven’t saved to a file will be lost.')) return;
   let picked: { file: File; handle?: project.FileHandle } | null = file ? { file } : null;
   if (!picked) {
     try {
@@ -663,6 +699,10 @@ export async function openProjectFile(file?: File) {
     }
     for (const f of p.fonts) await installFont(f.family, f.data).catch(() => undefined);
 
+    // the storyboard goes first: its photos are kept through the cleanup below. Files from
+    // before the storyboard went into projects have none, so it starts empty.
+    const sb = p.storyboard ?? { photos: [], options: useStoryboard.getState().options };
+    replaceStoryboard(sb.photos, sb.options);
     resetPreviews();
     setS({
       doc: { pages: p.pages },
@@ -679,7 +719,9 @@ export async function openProjectFile(file?: File) {
     else await idbDel(HANDLE_KEY).catch(() => undefined);
     await cleanupOrphans(new Set(p.photos.map((x) => x.id)));
 
-    await hydratePhotos(p.photos, (done, total) => setBusy({ label: 'Loading photos…', done, total }));
+    const zineIds = new Set(p.photos.map((x) => x.id));
+    const toLoad = [...p.photos, ...useStoryboard.getState().photos.filter((x) => !zineIds.has(x.id))];
+    await hydratePhotos(toLoad, (done, total) => setBusy({ label: 'Loading photos…', done, total }));
     toast(`Opened ${p.name}.` + (p.missing.length ? ` Missing from the file: ${p.missing.join(', ')}.` : ''));
   } catch (e) {
     console.error(e);

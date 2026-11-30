@@ -1,6 +1,7 @@
-// State for the storyboard: a list of photos (in print order) plus layout options. It's
-// kept apart from the zine: its own undo, its own save slot. Photo blobs live in the same
-// IndexedDB store as the zine's, so sending them to the zine doesn't copy anything.
+// State for the storyboard: a list of photos (in print order) plus layout options. It has
+// its own undo and its own autosave slot in the browser, but goes into the same .zine
+// project file as the zine (see store.ts). Photo blobs live in the same IndexedDB store as
+// the zine's, so sending them to the zine doesn't copy anything.
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 import { create } from 'zustand';
 import { downloadFile, exportStoryboard } from './export';
@@ -85,13 +86,17 @@ export function setOptions(patch: Partial<StoryboardOptions>) {
   setS({ options: { ...get().options, ...patch } });
 }
 
+/** Swap in a whole storyboard (opening a project, starting a new one). Clears its undo. */
+export function replaceStoryboard(photos: PhotoMeta[], options: StoryboardOptions) {
+  setS({ photos, options: { ...options, perSheet: snapPerSheet(options.perSheet) }, past: [], future: [] });
+}
+
 // --- importing ------------------------------------------------------------------------
 
 export async function importToStoryboard(files: File[]) {
   const proj = files.find(project.isProjectFile);
   if (proj) {
-    // a .zine file is a zine, not photos: open it over there
-    setMode('zine');
+    // a .zine file is a whole project, not photos
     openProjectFile(proj);
     return;
   }
