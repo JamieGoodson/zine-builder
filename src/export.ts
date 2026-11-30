@@ -4,6 +4,7 @@ import { loadFonts } from './fonts';
 import { loadFull } from './images';
 import type { PhotoMeta, Settings, Slot, TextEl } from './model';
 import { impose, PAGE_H, PAGE_W, SHEET_H, SHEET_W } from './model';
+import { adjustedSource, adjustOf, colourTestGrid, releaseAdjustScratch, signed, type PhotoAdjust } from './photoAdjust';
 import { drawSlotAt, photosForSlot, type RenderCtx } from './render';
 import { A4_H, A4_W, sheetCount, snapPerSheet, type StoryboardOptions } from './storyboardLayout';
 import { drawStoryboardSheet } from './storyboardRender';
@@ -102,7 +103,9 @@ export async function exportZine(
 
   const s = settings.dpi / 25.4;
   const cache = new FullRes();
-  const rc: RenderCtx = { s, img: cache.get, photo, mode: 'print' };
+  // reading-order pages are for screens, so they keep the photos as shot
+  const adjust = settings.format === 'reading' ? null : adjustOf(settings);
+  const rc: RenderCtx = { s, img: cache.get, photo, mode: 'print', adjust };
   const canvas = document.createElement('canvas');
 
   try {
@@ -151,6 +154,7 @@ export async function exportZine(
     return [{ name: 'zine-print.pdf', bytes: await single!.save() }];
   } finally {
     cache.releaseAll();
+    releaseAdjustScratch();
     canvas.width = canvas.height = 0;
   }
 }
@@ -159,6 +163,7 @@ export async function exportZine(
 export async function exportStoryboard(
   photos: PhotoMeta[],
   options: StoryboardOptions,
+  adjust: PhotoAdjust,
   onProgress: (done: number, total: number) => void,
   dpi = 300,
 ): Promise<OutputFile> {
@@ -178,13 +183,87 @@ export async function exportStoryboard(
       canvas.width = Math.round(A4_W * s);
       canvas.height = Math.round(A4_H * s);
       const ctx = canvas.getContext('2d')!;
-      drawStoryboardSheet(ctx, onSheet, k * per, options, { s, img: cache.get, mode: 'print' });
+      drawStoryboardSheet(ctx, onSheet, k * per, options, { s, img: cache.get, mode: 'print', adjust });
       await addCanvasPage(pdf, canvas, A4_W, A4_H);
     }
     onProgress(total, total);
     return { name: `storyboard-${per}-per-sheet.pdf`, bytes: await pdf.save() };
   } finally {
     cache.releaseAll();
+    releaseAdjustScratch();
+    canvas.width = canvas.height = 0;
+  }
+}
+
+/**
+ * One landscape A4 sheet with the same photo nine ways round the current photo colour
+ * settings, so you can see what your printer does with them and pick the best.
+ */
+export async function exportColourTest(photo: PhotoMeta, current: PhotoAdjust, dpi = 300): Promise<OutputFile> {
+  const full = await loadFull(photo.id);
+  if (!full) throw new Error(`Couldn’t load ${photo.name}`);
+  await Promise.all([document.fonts.load('400 12px Inter'), document.fonts.load('700 12px Inter')]);
+  const s = dpi / 25.4;
+  const mm = (v: number) => v * s;
+  const canvas = document.createElement('canvas');
+  try {
+    canvas.width = Math.round(SHEET_W * s);
+    canvas.height = Math.round(SHEET_H * s);
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.textBaseline = 'alphabetic';
+
+    // header: well inside any printer's margin
+    const M = 12;
+    ctx.fillStyle = '#111';
+    ctx.textAlign = 'left';
+    ctx.font = `700 ${mm(5)}px Inter, sans-serif`;
+    ctx.fillText('Photo colour test', mm(M), mm(M + 5));
+
+    const grid = colourTestGrid(current);
+    const top = M + 11;
+    const gap = 4;
+    const label = 5.5;
+    const cellW = (SHEET_W - 2 * M - 2 * gap) / 3;
+    const cellH = (SHEET_H - top - M - 2 * gap) / 3;
+    const boxH = cellH - label;
+    const aspect = photo.w / photo.h;
+    grid.forEach((row, r) =>
+      row.forEach((a, c) => {
+        const x = M + c * (cellW + gap);
+        const y = top + r * (cellH + gap);
+        // fill the box (cropping the photo's edges) so every square is as big as it can be
+        const [w, h] = aspect > cellW / boxH ? [boxH * aspect, boxH] : [cellW, cellW / aspect];
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(mm(x), mm(y), mm(cellW), mm(boxH));
+        ctx.clip();
+        ctx.drawImage(adjustedSource(full.img, mm(w), mm(h), s, a), mm(x + (cellW - w) / 2), mm(y + (boxH - h) / 2), mm(w), mm(h));
+        ctx.restore();
+
+        const isCurrent = a.brightness === current.brightness && a.saturation === current.saturation;
+        if (isCurrent) {
+          ctx.strokeStyle = '#111';
+          ctx.lineWidth = mm(0.6);
+          ctx.strokeRect(mm(x - 0.8), mm(y - 0.8), mm(cellW + 1.6), mm(boxH + 1.6));
+        }
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#222';
+        ctx.font = `${isCurrent ? 700 : 400} ${mm(2.9)}px Inter, sans-serif`;
+        const text = `Brightness ${signed(a.brightness)}  ·  Saturation ${signed(a.saturation)}${isCurrent ? '  (current)' : ''}`;
+        ctx.fillText(text, mm(x + cellW / 2), mm(y + boxH + 4.2));
+      }),
+    );
+
+    const pdf = await newPdf('Photo colour test');
+    await addCanvasPage(pdf, canvas, SHEET_W, SHEET_H);
+    return { name: 'photo-colour-test.pdf', bytes: await pdf.save() };
+  } finally {
+    full.release();
+    releaseAdjustScratch();
     canvas.width = canvas.height = 0;
   }
 }

@@ -1,12 +1,14 @@
 // Draws one storyboard sheet. The preview and the PDF both come through here, so what you
 // see is what prints.
 import type { PhotoMeta } from './model';
+import { adjustedSource, type PhotoAdjust } from './photoAdjust';
 import { A4_H, A4_W, cutLines, gridFor, layoutCard, type StoryboardOptions } from './storyboardLayout';
 
 export interface SheetRenderCtx {
   s: number; // pixels per mm
   img: (photoId: string) => CanvasImageSource | null;
   mode: 'preview' | 'print';
+  adjust?: PhotoAdjust | null; // print-only photo colour
 }
 
 const CAPTION_FONT = 'Inter, system-ui, sans-serif';
@@ -61,7 +63,7 @@ export function drawStoryboardSheet(
     if (src) {
       ctx.translate(p.cx * s, p.cy * s);
       if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
-      ctx.drawImage(src, (-p.w / 2) * s, (-p.h / 2) * s, p.w * s, p.h * s);
+      ctx.drawImage(adjustedSource(src, p.w * s, p.h * s, s, rc.adjust), (-p.w / 2) * s, (-p.h / 2) * s, p.w * s, p.h * s);
     } else if (rc.mode === 'preview') {
       ctx.fillStyle = '#e4e4e4';
       ctx.fillRect(p.clip.x * s, p.clip.y * s, p.clip.w * s, p.clip.h * s);

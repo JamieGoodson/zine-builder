@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { previewImg, previewUrl } from '../images';
 import type { PhotoMeta } from '../model';
+import type { PhotoAdjust } from '../photoAdjust';
 import { useStore } from '../store';
 import {
   clearPhotos,
@@ -9,6 +10,7 @@ import {
   removePhoto,
   sendToZine,
   setOptions,
+  setTestPhoto,
   sortByName,
   useStoryboard,
 } from '../storyboard';
@@ -26,6 +28,7 @@ import {
   type StoryboardOptions,
 } from '../storyboardLayout';
 import { drawStoryboardSheet } from '../storyboardRender';
+import { PhotoAdjustControls, usePhotoAdjust } from './PhotoAdjust';
 import { Icon, NumField, Section } from './ui';
 
 const ORDER_MIME = 'application/x-storyboard-photo';
@@ -192,10 +195,11 @@ interface SheetProps {
   photos: PhotoMeta[];
   first: number;
   options: StoryboardOptions;
+  adjust: PhotoAdjust;
   epoch: number;
 }
 
-const SheetPreview = memo(function SheetPreview({ k, photos, first, options, epoch }: SheetProps) {
+const SheetPreview = memo(function SheetPreview({ k, photos, first, options, adjust, epoch }: SheetProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [w, setW] = useState(0);
 
@@ -213,8 +217,8 @@ const SheetPreview = memo(function SheetPreview({ k, photos, first, options, epo
     const s = (w / A4_W) * (window.devicePixelRatio || 1);
     c.width = Math.round(A4_W * s);
     c.height = Math.round(A4_H * s);
-    drawStoryboardSheet(c.getContext('2d')!, photos, first, options, { s, img: previewImg, mode: 'preview' });
-  }, [w, photos, first, options, epoch]);
+    drawStoryboardSheet(c.getContext('2d')!, photos, first, options, { s, img: previewImg, mode: 'preview', adjust });
+  }, [w, photos, first, options, adjust, epoch]);
 
   return (
     <figure className="sb-sheet" id={sheetId(k)}>
@@ -241,6 +245,8 @@ function Sheets() {
   const photos = useStoryboard((s) => s.photos);
   const options = useStoryboard((s) => s.options);
   const imgEpoch = useStore((s) => s.imgEpoch);
+  // deferred so dragging a colour slider stays smooth with lots of sheets
+  const adjust = useDeferredValue(usePhotoAdjust());
   const fonts = useCaptionFonts();
   const per = snapPerSheet(options.perSheet);
   const sheets = useMemo(() => {
@@ -277,6 +283,7 @@ function Sheets() {
             photos={onSheet}
             first={k * per}
             options={options}
+            adjust={adjust}
             epoch={imgEpoch * 2 + (fonts ? 1 : 0)}
           />
         ))}
@@ -290,6 +297,19 @@ function Sheets() {
 function OptionsPanel() {
   const options = useStoryboard((s) => s.options);
   const count = useStoryboard((s) => s.photos.length);
+  const sbPhotos = useStoryboard((s) => s.photos);
+  const testId = useStoryboard((s) => s.testPhotoId);
+  const library = useStore((s) => s.photos);
+  // pick from the storyboard first, then any zine library photos that aren't on it
+  const testChoices = useMemo(() => {
+    const on = new Set(sbPhotos.map((p) => p.id));
+    return [
+      { title: 'Storyboard', photos: sbPhotos },
+      { title: 'Zine library', photos: library.filter((p) => !p.hidden && !on.has(p.id)) },
+    ];
+  }, [sbPhotos, library]);
+  const testPhoto =
+    testChoices.flatMap((c) => c.photos).find((p) => p.id === testId) ?? sbPhotos[0] ?? testChoices[1].photos[0] ?? null;
   const per = snapPerSheet(options.perSheet);
   const grid = gridFor(per);
   const fmt = (v: number) => String(Math.round(v * 10) / 10);
@@ -403,6 +423,10 @@ function OptionsPanel() {
         <p className="hint">
           Print the PDF single-sided on A4 at <b>100% / Actual size</b>, then cut along the lines.
         </p>
+      </Section>
+
+      <Section title="Photo colour">
+        <PhotoAdjustControls testPhoto={testPhoto} note="Shared with the zine." testChoices={testChoices} onPickTest={setTestPhoto} />
       </Section>
 
       <div className="panel-foot sb-foot">

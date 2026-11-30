@@ -60,6 +60,11 @@ export interface Settings {
   reverseBacks: boolean;
   format: ExportFormat;
   dpi: number;
+  // print-only colour for every photo (see photoAdjust.ts); 0 = as shot
+  photoBrightness: number;
+  photoContrast: number;
+  photoSaturation: number;
+  photoSharpness: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -70,6 +75,10 @@ export const DEFAULT_SETTINGS: Settings = {
   reverseBacks: false,
   format: 'single',
   dpi: 300,
+  photoBrightness: 0,
+  photoContrast: 0,
+  photoSaturation: 0,
+  photoSharpness: 0,
 };
 
 let idCounter = 0;

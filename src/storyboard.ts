@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { downloadFile, exportStoryboard } from './export';
 import { hydratePhotos, importFiles, isImageFile, keepPhotos } from './images';
 import type { PhotoMeta } from './model';
+import { adjustOf } from './photoAdjust';
 import * as project from './project';
 import { addToLibrary, openProjectFile, setBusy, setMode, toast, useStore } from './store';
 import { compareNames, DEFAULT_STORYBOARD_OPTIONS, snapPerSheet, type StoryboardOptions } from './storyboardLayout';
@@ -17,6 +18,7 @@ interface StoryboardState {
   past: PhotoMeta[][];
   future: PhotoMeta[][];
   importing: { done: number; total: number } | null;
+  testPhotoId: string | null; // the colour test's photo (not saved; falls back to the first photo)
 }
 
 export const useStoryboard = create<StoryboardState>(() => ({
@@ -25,6 +27,7 @@ export const useStoryboard = create<StoryboardState>(() => ({
   past: [],
   future: [],
   importing: null,
+  testPhotoId: null,
 }));
 
 const get = useStoryboard.getState;
@@ -120,13 +123,18 @@ export async function importToStoryboard(files: File[]) {
 
 // --- output ---------------------------------------------------------------------------
 
+export function setTestPhoto(id: string) {
+  setS({ testPhotoId: id });
+}
+
 export async function downloadStoryboard() {
   const { photos, options } = get();
   if (!photos.length || useStore.getState().busy) return;
   const label = 'Rendering storyboard…';
   setBusy({ label, done: 0, total: 1 });
   try {
-    const file = await exportStoryboard(photos, options, (done, total) => setBusy({ label, done, total }));
+    const adjust = adjustOf(useStore.getState().settings);
+    const file = await exportStoryboard(photos, options, adjust, (done, total) => setBusy({ label, done, total }));
     downloadFile(file);
     toast(`Saved ${file.name}. Print it at 100% / Actual size.`);
   } catch (e) {

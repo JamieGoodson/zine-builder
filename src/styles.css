@@ -1440,3 +1440,123 @@ input[type='range'] {
   flex: none;
   width: 84px;
 }
+
+/* photo colour sliders (export dialog + storyboard panel) */
+.adjust-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  color: var(--muted);
+}
+.adjust-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.adjust .btn-row {
+  margin-top: 8px;
+}
+.adjust .btn-row .adjust-reset {
+  flex: none;
+}
+
+/* colour test photo picker (storyboard) */
+.test-pick {
+  margin-top: 8px;
+}
+.test-pick-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  text-align: left;
+  cursor: pointer;
+}
+.test-pick-current:disabled {
+  cursor: default;
+}
+.test-pick-current:not(:disabled):hover {
+  border-color: var(--faint);
+}
+.test-pick-current img,
+.test-pick-current .thumb-loading {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.test-pick-current span:not(.thumb-loading) {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.test-pick-current small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.test-pick-current b {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.test-pick-current em {
+  flex: none;
+  padding-right: 6px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--accent);
+}
+.test-pick-grid {
+  margin-top: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.test-pick-group {
+  margin: 6px 0 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.test-pick-group:first-child {
+  margin-top: 0;
+}
+.test-pick-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.test-pick-thumb {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.test-pick-thumb img,
+.test-pick-thumb .thumb-loading {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.test-pick-current .thumb-loading {
+  display: block;
+}
+.test-pick-thumb:hover {
+  outline: 2px solid rgba(255, 255, 255, 0.35);
+}
+.test-pick-thumb.on {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}

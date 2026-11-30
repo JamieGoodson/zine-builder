@@ -4,6 +4,7 @@ import { fontCss, fontReady, textSizeMm } from './fonts';
 import type { Box } from './geometry';
 import type { El, ImageEl, Page, PhotoMeta, Slot, TextEl } from './model';
 import { imageHeight, isRightSlot, PAGE_H, PAGE_W, spreadOfSlot } from './model';
+import { adjustedSource, type PhotoAdjust } from './photoAdjust';
 
 export interface RenderCtx {
   s: number; // pixels per mm
@@ -11,6 +12,7 @@ export interface RenderCtx {
   photo: (photoId: string) => PhotoMeta | undefined;
   mode: 'editor' | 'print';
   guides?: { printerMargin: number; border: number } | null;
+  adjust?: PhotoAdjust | null; // print-only photo colour; never set for the editor
 }
 
 // --- text layout ----------------------------------------------------------------------
@@ -106,7 +108,7 @@ function drawImageEl(ctx: CanvasRenderingContext2D, el: ImageEl, ox: number, rc:
   const x = (-el.w / 2) * s;
   const y = (-h / 2) * s;
   if (src) {
-    ctx.drawImage(src, x, y, el.w * s, h * s);
+    ctx.drawImage(adjustedSource(src, el.w * s, h * s, s, rc.adjust), x, y, el.w * s, h * s);
   } else if (rc.mode === 'editor') {
     ctx.fillStyle = '#d8d8d8';
     ctx.fillRect(x, y, el.w * s, h * s);

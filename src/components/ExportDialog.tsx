@@ -1,18 +1,27 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { downloadFile, exportTestSheets, exportZine, renderSide } from '../export';
 import { previewImg } from '../images';
 import type { ExportFormat, PhotoMeta, Slot } from '../model';
 import { impose, pageLabel } from '../model';
+import type { PhotoAdjust } from '../photoAdjust';
 import { setExportOpen, setSettings, toast, usePhotoLookup, useSlots, useStore } from '../store';
+import { PhotoAdjustControls, usePhotoAdjust } from './PhotoAdjust';
 import { Icon } from './ui';
 
-function SheetSide({ slots, pair, photo }: { slots: Slot[]; pair: [number, number]; photo: (id: string) => PhotoMeta | undefined }) {
+interface SheetSideProps {
+  slots: Slot[];
+  pair: [number, number];
+  photo: (id: string) => PhotoMeta | undefined;
+  adjust: PhotoAdjust | null;
+}
+
+function SheetSide({ slots, pair, photo, adjust }: SheetSideProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   const epoch = useStore((s) => s.imgEpoch + s.fontEpoch);
   useLayoutEffect(() => {
     const dpr = window.devicePixelRatio || 1;
-    renderSide(ref.current!, slots, { pair, rotate: false }, { s: 0.5 * dpr, img: previewImg, photo, mode: 'print' });
-  }, [slots, pair, photo, epoch]);
+    renderSide(ref.current!, slots, { pair, rotate: false }, { s: 0.5 * dpr, img: previewImg, photo, mode: 'print', adjust });
+  }, [slots, pair, photo, epoch, adjust]);
   const total = slots.length;
   return (
     <div className="sheet-side">
@@ -40,6 +49,22 @@ export function ExportDialog() {
   const plan = useMemo(() => impose(slots.length), [slots.length]);
   const S = plan.length;
   const blanks = slots.length - pages;
+  // the previews show the photo colour too (deferred, so the sliders stay smooth); reading-order
+  // pages are for screens and don't get it
+  const adjust = useDeferredValue(usePhotoAdjust());
+  const previewAdjust = settings.format === 'reading' ? null : adjust;
+  // the colour test uses the selected photo, else the first one in the zine, else the library's first
+  const testPhoto = useStore((s) => {
+    const byId = (id: string | undefined) => (id ? s.photos.find((p) => p.id === id) : undefined);
+    const sel = s.sel && s.doc.pages.find((p) => p.id === s.sel!.pageId)?.els.find((e) => e.id === s.sel!.elId);
+    const first = s.doc.pages.flatMap((p) => p.els).find((e) => e.type === 'image');
+    return (
+      byId(sel?.type === 'image' ? sel.photoId : undefined) ??
+      byId(first?.type === 'image' ? first.photoId : undefined) ??
+      s.photos.find((p) => !p.hidden) ??
+      null
+    );
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && setExportOpen(false);
@@ -95,11 +120,11 @@ export function ExportDialog() {
                   <div className="sheet-title">Sheet {sh.sheet + 1}</div>
                   <div className="sheet-sides">
                     <div>
-                      <SheetSide slots={slots} pair={sh.front} photo={photo} />
+                      <SheetSide slots={slots} pair={sh.front} photo={photo} adjust={previewAdjust} />
                       <small>Front</small>
                     </div>
                     <div>
-                      <SheetSide slots={slots} pair={sh.back} photo={photo} />
+                      <SheetSide slots={slots} pair={sh.back} photo={photo} adjust={previewAdjust} />
                       <small>Back (after flipping)</small>
                     </div>
                   </div>
@@ -151,6 +176,13 @@ export function ExportDialog() {
                 ))}
               </div>
             </div>
+
+            <h3>Photo colour</h3>
+            <PhotoAdjustControls
+              testPhoto={testPhoto}
+              testNote="Select a photo on a page to test with that one instead."
+              note={settings.format === 'reading' ? 'Not used for A5 pages in reading order, which are for screens.' : undefined}
+            />
 
             {settings.format !== 'reading' && (
               <>
