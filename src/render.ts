@@ -1,6 +1,6 @@
 // One renderer for everything: the editor, thumbnails and the print PDF all go through
 // drawSpread(), so what you see is what gets printed.
-import { fontCss, fontReady, textSizeMm } from './fonts';
+import { fontCss, fontGeneration, fontReady, textSizeMm } from './fonts';
 import type { Box } from './geometry';
 import type { El, ImageEl, Page, PhotoMeta, Slot, TextEl } from './model';
 import { imageHeight, isRightSlot, PAGE_H, PAGE_W, spreadOfSlot } from './model';
@@ -69,7 +69,9 @@ function wrapParagraph(ctx: CanvasRenderingContext2D, para: string, maxW: number
 
 export function layoutText(el: TextEl): TextLayout {
   const ready = fontReady(el);
-  const key = [el.text, el.font, el.bold, el.italic, el.size, el.w, el.lineHeight, ready].join('\u0000');
+  // fontGeneration too: a font that turns up later (e.g. one still downloading) changes the wrapping
+  // even when `ready` doesn't change, since browsers call a font they've never heard of "ready"
+  const key = [el.text, el.font, el.bold, el.italic, el.size, el.w, el.lineHeight, ready, fontGeneration].join('\u0000');
   const hit = layoutCache.get(key);
   if (hit) return hit;
   const ctx = getMeasureCtx();

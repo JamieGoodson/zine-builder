@@ -875,6 +875,66 @@ input[type='range'] {
   background: var(--accent-soft);
   color: #ffb08f;
 }
+.font-search {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  margin: -4px -4px 0;
+  padding: 6px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border);
+}
+.font-search input {
+  width: 100%;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  padding: 0 8px;
+  outline: none;
+  user-select: text;
+}
+.font-search input:focus {
+  border-color: var(--accent);
+}
+.font-option.google {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.font-option.google > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-tag {
+  flex: none;
+  font-family: Inter, sans-serif;
+  font-size: 10px;
+  color: var(--faint);
+}
+.font-note {
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.font-more {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  padding: 8px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12px;
+}
+.font-more:hover {
+  background: var(--panel-3);
+}
 .font-add {
   width: 100%;
   margin-top: 4px;

@@ -2,7 +2,7 @@ import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval';
 import { produce, type Draft } from 'immer';
 import { useMemo } from 'react';
 import { create } from 'zustand';
-import { customFonts, fontEvents, installFont, loadCustomFonts } from './fonts';
+import { customFonts, fontEvents, googleFontFaces, googleFonts, installFont, installGoogleFontFaces, loadCustomFonts, loadGoogleFonts } from './fonts';
 import { cleanupOrphans, clearAllPhotos, hydratePhotos, imageEvents, importFiles, isImageFile, resetPreviews } from './images';
 import * as project from './project';
 import type { El, ImageEl, Page, PhotoMeta, Settings, Slot, TextEl } from './model';
@@ -545,7 +545,7 @@ export async function hydrate() {
   } catch (e) {
     console.error('could not load saved zine', e);
   }
-  await loadCustomFonts().catch(() => undefined);
+  await Promise.all([loadCustomFonts().catch(() => undefined), loadGoogleFonts().catch(() => undefined)]);
   setS({ loaded: true });
   useStore.subscribe((s, prev) => {
     const changed = s.doc !== prev.doc || s.photos !== prev.photos || s.settings !== prev.settings;
@@ -643,6 +643,8 @@ export async function saveProject(saveAs = false) {
         photo: async (id) => (await idbGet('photo:' + id)) as Blob | undefined,
         font: async (f) => (await idbGet('font:' + f)) as ArrayBuffer | undefined,
         customFonts,
+        googleFont: googleFontFaces,
+        googleFonts,
       },
       (done, total) => setBusy({ label: 'Saving…', done, total }),
     );
@@ -698,6 +700,7 @@ export async function openProjectFile(file?: File) {
       await idbSet('photo:' + id, blob);
     }
     for (const f of p.fonts) await installFont(f.family, f.data).catch(() => undefined);
+    for (const f of p.googleFonts) await installGoogleFontFaces(f.family, f.faces).catch(() => undefined);
 
     // the storyboard goes first: its photos are kept through the cleanup below. Files from
     // before the storyboard went into projects have none, so it starts empty.

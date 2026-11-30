@@ -1,6 +1,7 @@
-// Project files (.zine): a zip holding project.json plus every photo (and any of your own
-// fonts) the zine and storyboard use, so nothing depends on where the original files live.
+// Project files (.zine): a zip holding project.json plus every photo (and any of your own or
+// Google fonts) the zine and storyboard use, so nothing depends on where the original files live.
 // A photo that's in both is only stored once.
+import type { GoogleFace } from './googleFonts';
 import type { Align, El, Page, PhotoMeta, Settings } from './model';
 import { DEFAULT_SETTINGS, uid, usageCounts } from './model';
 import { DEFAULT_STORYBOARD_OPTIONS, snapPerSheet, type StoryboardOptions } from './storyboardLayout';
@@ -19,6 +20,7 @@ export function projectNameFromFile(fileName: string) {
 }
 
 type PackedPhoto = PhotoMeta & { file: string; type: string };
+type PackedFont = { family: string; file: string } & Partial<{ source: 'google' } & Omit<GoogleFace, 'data'>>;
 
 interface ProjectJson {
   format: typeof FORMAT;
@@ -28,7 +30,8 @@ interface ProjectJson {
   pages: Page[];
   photos: PackedPhoto[];
   settings: Settings;
-  fonts: { family: string; file: string }[];
+  /** Your own fonts are one file each. Google fonts are several, each with the extra fields. */
+  fonts: PackedFont[];
   /** Missing from files saved before the storyboard went into projects. */
   storyboard?: { photos: PackedPhoto[]; options: StoryboardOptions };
 }
@@ -50,6 +53,8 @@ export interface ProjectSources {
   photo: (id: string) => Promise<Blob | undefined>;
   font: (family: string) => Promise<ArrayBuffer | undefined>;
   customFonts: string[];
+  googleFont: (family: string) => Promise<GoogleFace[] | undefined>;
+  googleFonts: string[];
 }
 
 function safeName(name: string) {
@@ -116,6 +121,13 @@ export async function buildProject(
     files.push({ name: file, data: new Uint8Array(data) });
     fonts.push({ family, file });
   }
+  for (const family of src.googleFonts.filter((f) => usedFonts.has(f))) {
+    for (const { data, ...face } of (await src.googleFont(family)) ?? []) {
+      const file = `fonts/${safeName(family)}-${face.subset}-${face.weight}-${face.style}.woff2`;
+      files.push({ name: file, data });
+      fonts.push({ family, file, source: 'google', ...face });
+    }
+  }
 
   const json: ProjectJson = {
     format: FORMAT,
@@ -139,6 +151,7 @@ export interface OpenedProject extends Omit<ProjectState, 'storyboard'> {
   storyboard?: StoryboardData;
   photoBlobs: Map<string, Blob>;
   fonts: { family: string; data: ArrayBuffer }[];
+  googleFonts: { family: string; faces: GoogleFace[] }[];
   missing: string[];
 }
 
@@ -234,8 +247,21 @@ export async function openProject(file: Blob, fileName: string): Promise<OpenedP
   const storyboard = sb && typeof sb === 'object' ? { photos: await unpack(sb.photos), options: cleanStoryboardOptions(sb.options) } : undefined;
 
   const fonts: OpenedProject['fonts'] = [];
+  const google = new Map<string, GoogleFace[]>();
   for (const f of Array.isArray(json.fonts) ? json.fonts : []) {
-    if (f?.family && zip.has(root + f.file)) fonts.push({ family: f.family, data: await (await zip.read(root + f.file)).arrayBuffer() });
+    if (!f?.family || !zip.has(root + f.file)) continue;
+    const raw = await zip.read(root + f.file);
+    if (f.source === 'google') {
+      const faces = google.get(f.family) ?? [];
+      faces.push({
+        subset: str(f.subset, 'latin'),
+        weight: num(f.weight, 400),
+        style: f.style === 'italic' ? 'italic' : 'normal',
+        unicodeRange: str(f.unicodeRange, 'U+0-10FFFF'),
+        data: new Blob([raw], { type: 'font/woff2' }),
+      });
+      google.set(f.family, faces);
+    } else fonts.push({ family: f.family, data: await raw.arrayBuffer() });
   }
 
   return {
@@ -246,6 +272,7 @@ export async function openProject(file: Blob, fileName: string): Promise<OpenedP
     storyboard,
     photoBlobs,
     fonts,
+    googleFonts: [...google].map(([family, faces]) => ({ family, faces })),
     missing: [...missing],
   };
 }

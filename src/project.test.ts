@@ -33,6 +33,8 @@ const sources = {
   photo: async (id: string) => ({ a: photoA, b: photoB, c: photoC })[id as 'a' | 'b' | 'c'],
   font: async (f: string) => (f === 'My Font' ? fontData : undefined),
   customFonts: ['My Font', 'Unused Font'],
+  googleFont: async () => undefined,
+  googleFonts: [],
 };
 
 describe('project files', () => {
@@ -105,5 +107,27 @@ describe('project files', () => {
     await expect(openProject(other, 'a.zip')).rejects.toThrow(/isn’t a zine project/);
     const newer = await makeZip([{ name: 'project.json', data: JSON.stringify({ format: 'zine-builder-project', version: 99, pages: [] }) }]);
     await expect(openProject(newer, 'b.zine')).rejects.toThrow(/newer version/);
+  });
+
+  it('round-trips the Google fonts the zine uses, every file of them', async () => {
+    const face = (subset: string, weight: number, style: 'normal' | 'italic', byte: number) => ({
+      subset,
+      weight,
+      style,
+      unicodeRange: subset === 'latin' ? 'U+0000-00FF' : 'U+0100-02BA',
+      data: new Blob([new Uint8Array([byte, byte])]),
+    });
+    const lobster = [face('latin', 400, 'normal', 1), face('latin-ext', 400, 'normal', 2), face('latin', 700, 'italic', 3)];
+    const withLobster: Page[] = [{ ...pages[0], els: [{ ...pages[0].els[1], id: 'e3', font: 'Lobster' } as Page['els'][number]] }];
+    const { blob } = await buildProject(
+      { name: 'g', pages: withLobster, photos: [], settings: DEFAULT_SETTINGS, storyboard: noStoryboard },
+      { ...sources, googleFonts: ['Lobster', 'Unused Google'], googleFont: async (f) => (f === 'Lobster' ? lobster : [face('latin', 400, 'normal', 9)]) },
+    );
+    const p = await openProject(blob, 'g.zine');
+    expect(p.fonts).toEqual([]);
+    expect(p.googleFonts.map((f) => f.family)).toEqual(['Lobster']);
+    const faces = p.googleFonts[0].faces;
+    expect(faces.map(({ data: _, ...f }) => f)).toEqual(lobster.map(({ data: _, ...f }) => f));
+    expect(await Promise.all(faces.map(async (f) => [...new Uint8Array(await f.data.arrayBuffer())]))).toEqual([[1, 1], [2, 2], [3, 3]]);
   });
 });
